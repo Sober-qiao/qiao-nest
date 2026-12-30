@@ -11,12 +11,12 @@ CXXFLAGS=(-std=c++14 -O2 -DUNICODE -D_UNICODE -finput-charset=UTF-8 -fexec-chars
 
 mkdir -p build
 
-# 1) 图标资源：app.ico（windres 用）与 logo.png（侧栏 Logo），缺失时由 tools/mkicon.cpp 生成
+# 1) 图标资源：app.ico 由 tools/mkicon.cpp 按原图生成，logo.png 直接复制原图 tools/glyph.png
 if [ ! -f src/app.ico ] || [ ! -f src/logo.png ]; then
   echo "[build] generating icon resources from tools/mkicon.cpp ..."
   "$CXX" "${CXXFLAGS[@]}" -municode tools/mkicon.cpp -o build/mkicon.exe -lgdiplus -lole32 -lgdi32 -luuid
   ./build/mkicon.exe src/app.ico docs/icon_preview.png
-  [ -f src/logo.png ] || ./build/mkicon.exe logo 192 src/logo.png
+  [ -f src/logo.png ] || cp -f tools/glyph.png src/logo.png
 fi
 
 # 2) 资源目标文件（图标 + 版本信息）

@@ -19,7 +19,7 @@ qiao-nest\
 ├─ LICENSE               MIT 许可证
 ├─ .github\workflows\    打 tag 时自动构建并发布 Release 压缩包
 ├─ src\                  源码（C++14 + Win32 + GDI+，无第三方依赖）
-│   ├─ main.cpp          窗口创建与消息分发（加载内嵌图标，设置标题栏 / 任务栏图标）
+│   ├─ main.cpp          窗口创建与消息分发（无边框自绘标题栏的命中测试、加载内嵌图标、任务栏图标）
 │   ├─ app.h / app.cpp   应用状态、业务逻辑、输入与交互
 │   ├─ pages.cpp         各页面绘制（侧边栏、总览、刷题、错题、笔记、统计、设置、引导、锁屏）
 │   ├─ theme.h           配色、字体、圆角/阴影/文字测量等绘图工具
@@ -28,9 +28,11 @@ qiao-nest\
 │   ├─ json.hpp          自写 JSON 解析与序列化
 │   ├─ app.rc            资源脚本（图标 + 版本信息 + 侧栏 Logo）
 │   ├─ resource.h        资源 ID（IDI_APP_ICON = 101，IDR_LOGO = 102）
-│   ├─ app.ico           程序图标（16/20/24/32/40/48/64/128/256 九种尺寸，构建时由 mkicon 生成）
-│   └─ logo.png          侧栏 Logo（192×192 透明底 PNG，构建时由 mkicon 生成）
-├─ tools\mkicon.cpp      图标生成器源码（黑底白字手写“侨”图标打包成 app.ico / 预览图）
+│   ├─ app.ico           程序图标（16/20/24/32/40/48/64/128/256 九种尺寸，构建时由 mkicon 从原图缩放生成）
+│   └─ logo.png          侧栏 Logo（构建时直接复制原图 tools\glyph.png）
+├─ tools\mkicon.cpp      图标生成器源码（原图缩放到各尺寸打包成 app.ico / 预览图）
+├─ tools\glyph.png       手写字图：用户原图逆时针旋转 90°（黑底白字“侨”，1024×1024，仅旋转）
+├─ tools\glyph_png.h     glyph.png 原图字节的 C 数组，内嵌进 mkicon.cpp
 ├─ tools\mklnk.cpp       桌面快捷方式生成小工具源码（IShellLink 创建 .lnk）
 ├─ data\                 数据目录（全部内容数据都在这里）
 │   ├─ bank.json         内置题库（358 题）
@@ -85,26 +87,26 @@ qiao-nest\
 ## 六、侧边栏
 
 - 侧边栏是一块纯深色面板：炭黑到深灰的竖直渐变，不含任何星点、流星、月牙等装饰（已按要求去掉）
-- 左上角 Logo 与软件图标完全一致（黑底圆角 + 白色手写“侨”，逆时针转 90°；图标 PNG 内嵌为 `IDR_LOGO` 资源，源文件 `src\logo.png`）
+- 左上角 Logo 与软件图标完全一致（使用逆时针旋转 90° 摆正后的手写图 `tools\glyph.png`，PNG 原样内嵌为 `IDR_LOGO` 资源，源文件 `src\logo.png`）
 - 选中的导航项为白底黑字的胶囊
 - 侧边栏采用固定黑白配色；设置页的「墨色」只影响主内容区（主按钮、顶部问候卡、图表柱、选中态）的黑灰深浅
 - 界面为纯静态绘制，没有动画定时器，后台与静止时都不消耗额外 CPU
 
 ## 七、软件图标与桌面快捷方式
 
-- **图标设计**：黑底圆角方形 + 白色手写体“侨”字。字按手写原稿逐笔描摹成矢量笔画（8 笔：亻短撇、右上长斜钩、右下长斜回钩、长横、中部短横、中竖带底钩、中部斜撇、下撇），保留原稿的起笔顿点、行笔轻重与钩挑；笔画整体收细（`StrokeRadiusPx` 中约 0.92 倍 + 6.0 设计单位），去掉过细的回锋，既保持手写的纤细感，小尺寸下也清晰可读。整个字形绕图标中心逆时针旋转了 90° 显示（在 `RenderIcon` 里 `RotateTransform(-90.0f)` 处设置，改回 `0.0f` 即可恢复正向）
-- **多尺寸自适应**：`src\app.ico` 内含 16、20、24、32、40、48、64、128、256 共 9 种尺寸；40 像素以下的小图标会自动加粗笔画（尺寸越小加粗越多），避免细线在任务栏 / 标题栏里发虚
+- **图标设计**：使用用户手写原图逆时针旋转 90° 摆正后的图 `tools\glyph.png`（1024×1024 黑底白字手写“侨”），除旋转外不做加粗、裁剪、圆角或改色处理；`tools\mkicon.cpp` 将该图（内嵌为 `tools\glyph_png.h`）按 9 种尺寸等比缩放生成 `src\app.ico`，侧栏 Logo `src\logo.png` 及内嵌资源 `IDR_LOGO` 则是这张图的文件本身
+- **多尺寸**：`src\app.ico` 内含 16、20、24、32、40、48、64、128、256 共 9 种尺寸，均由 `tools\glyph.png` 高质量缩放得到，字形与原图逆时针旋转 90° 后完全一致
 - **显示位置**：
   - 桌面：右键 `侨の小窝.exe` → 发送到 → 桌面快捷方式（运行软件后，右键任务栏按钮 →“固定到任务栏”即可常驻）
-  - 任务栏：程序运行时，标题栏和任务栏按钮都显示该图标（`main.cpp` 从内嵌资源按系统 DPI 取大 / 小两个 HICON，注册窗口类并用 `WM_SETICON` 设置）
+  - 任务栏：程序运行时，任务栏按钮显示该图标（`main.cpp` 从内嵌资源按系统 DPI 取大 / 小两个 HICON，注册窗口类并用 `WM_SETICON` 设置）；窗口本身为无边框自绘标题栏（系统标题栏的图标 / 标题已去掉，右上角改为软件自绘的最小化 / 最大化 / 关闭，见 `pages.cpp` 的 `DrawWindowButtons` 与 `main.cpp` 的 `WM_NCCALCSIZE` / `WM_NCHITTEST` 处理）
   - 资源管理器：exe 文件本身的图标也是它（`app.rc` 中 `IDI_APP_ICON ICON "app.ico"`，由 `windres` 编译后链接进 exe）
-- **想改图标 / 调笔画**：编辑 `tools\mkicon.cpp`（`kS1`~`kS8` 为各笔画的手写稿坐标与笔锋粗细，带中文注释），用 TDM-GCC 重新编译并运行：
+- **想换图标**：把新图覆盖保存为 `tools\glyph.png`（建议 1024×1024 正方形），用脚本把该 PNG 原始字节转成 `tools\glyph_png.h`（`static const unsigned char kGlyphPng[]` 与 `kGlyphPngSize`，不做任何处理），删除 `src\app.ico`、`src\logo.png` 后重新运行 `build.bat` 即可；也可手动执行：
   ```
   g++ -std=c++14 -O2 -municode -DUNICODE -D_UNICODE -finput-charset=UTF-8 -fexec-charset=UTF-8 tools\mkicon.cpp -o build\mkicon.exe -lgdiplus -lole32 -lgdi32 -luuid
   build\mkicon.exe src\app.ico docs\icon_preview.png
-  build\mkicon.exe logo 192 src\logo.png
+  copy /Y tools\glyph.png src\logo.png
   ```
-  运行后会重写 `src\app.ico`（同时在当前目录输出 `icon_256.png` 256 像素大图、`docs\icon_preview.png` 各尺寸对比图）；第二条命令重新生成侧栏 Logo 用的 `src\logo.png`（192×192 透明底 PNG，与图标同一套笔画，会随 `app.rc` 一起编进 exe）。再执行 `build.bat` 重新编译即可；若资源管理器里的图标没立刻刷新，重启资源管理器或注销重登即可（`docs\icon_preview.png` 就是各尺寸效果对比）
+  第一条命令生成/更新 `src\app.ico`（同时在当前目录输出 `icon_256.png` 256 像素大图、`docs\icon_preview.png` 各尺寸对比图）与 copy 命令把原图原样作为侧栏 Logo（会随 `app.rc` 编进 exe）。再执行 `build.bat` 重新编译；若资源管理器里的图标没立刻刷新，重启资源管理器或注销重登即可（`docs\icon_preview.png` 就是各尺寸效果对比）
 - **重新创建桌面快捷方式**：`tools\mklnk.exe` 可按参数生成指向当前 exe 的 `.lnk`。参数依次为目标 exe、快捷方式路径、工作目录、描述、图标路径（带空格时加引号）：
   ```
   tools\mklnk.exe "侨の小窝.exe" "%USERPROFILE%\Desktop\侨の小窝.lnk" "." "侨の小窝 · 考研学习助手" "侨の小窝.exe"

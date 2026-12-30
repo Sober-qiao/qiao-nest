@@ -13,6 +13,15 @@
 // 侧边栏宽度（逻辑像素）：pages.cpp 绘制与 app.cpp 动画局部重绘共用
 const float SIDEBAR_W = 224.0f;
 
+// 自绘窗口按钮（右上角：最小化 / 最大化(还原) / 关闭），融入软件界面；i: 0=最小化 1=最大化 2=关闭
+const float WINBTN_W = 40.0f, WINBTN_H = 32.0f, WINBTN_GAP = 2.0f, WINBTN_TOP = 25.0f, WINBTN_RIGHT = 14.0f;
+const float WINBTN_TOTAL = WINBTN_W * 3.0f + WINBTN_GAP * 2.0f;   // 三个按钮总宽 124
+
+// 开机动画：总时长约 5.6 秒，末尾 0.65 秒与主界面交叉淡出；点击 / 按 Esc 可跳过
+const double BOOT_DURATION = 5.6;
+const double BOOT_FADE = 0.65;
+const UINT_PTR TID_BOOT = 1;
+
 enum Page { PG_DASH = 0, PG_PRACTICE, PG_WRONG, PG_NOTES, PG_STATS, PG_SETTINGS, PG_COUNT };
 
 enum Action {
@@ -40,7 +49,8 @@ enum Action {
     ACT_SET_PASS, ACT_CLEAR_PASS,
     ACT_RELOAD, ACT_OPEN_DATA,
     ACT_JUMP_PRACTICE,
-    ACT_WRONG_OPEN      // data = index in wrongs（从总览跳转并展开）
+    ACT_WRONG_OPEN,     // data = index in wrongs（从总览跳转并展开）
+    ACT_WIN_MIN, ACT_WIN_MAX, ACT_WIN_CLOSE   // 自绘窗口按钮：最小化 / 最大化(还原) / 关闭
 };
 
 extern const wchar_t* kNoteSubjects[5];
@@ -73,6 +83,10 @@ struct App {
     int mode;
     Page page;
     std::wstring passInput, passErr;
+
+    // 开机动画（启动时先播放 bootActive，播完/跳过后进入 mode 对应界面）
+    bool bootActive;
+    ULONGLONG bootStart;     // 动画起始时刻（GetTickCount64，毫秒）
 
     // 滚动
     int scroll[PG_COUNT];
@@ -132,6 +146,13 @@ struct App {
     void OnKey(int vk);
     void OnMouseLeave();
     void OnAppActivate(bool active);
+
+    // ---- 开机动画（pages.cpp 绘制 / app.cpp 计时）----
+    void StartBoot();
+    void EndBoot();
+    void SkipBoot();
+    void OnBootTick();
+    double BootElapsed() const;
 
     // ---- 数据 ----
     void LoadAll();
@@ -193,6 +214,9 @@ struct App {
     // ---- 交互 ----
     int HitTest(float x, float y) const;
     void AddHit(const ui::RectF& r, int id, int data = 0);
+    ui::RectF WinBtnRect(int i) const;                  // 第 i 个窗口按钮的逻辑矩形
+    int WinButtonIndexAt(float lx, float ly) const;     // 命中窗口按钮则返回 0/1/2，否则 -1
+    bool IsMaximized() const;
     bool Hot(int id, int data = 0) const { return hotId == id && hotData == data; }
     void Click(int id, int data);
     void SetPage(Page p);
@@ -201,6 +225,8 @@ struct App {
 
     // ---- 绘制入口（pages.cpp）----
     void Draw(Gdiplus::Graphics& g);
+    void DrawMain(Gdiplus::Graphics& g);                              // 正常界面（引导 / 锁屏 / 主界面）
+    void DrawBoot(Gdiplus::Graphics& g, double t, float alpha);       // 开机动画，t 秒；alpha 为整层透明度（淡出用）
     void LoadLogo();        // 从内嵌资源加载侧栏 Logo
     void DrawSidebarContent(Gdiplus::Graphics& g);
     void DrawSidebar(Gdiplus::Graphics& g);
@@ -213,6 +239,7 @@ struct App {
     void DrawSettings(Gdiplus::Graphics& g, ui::RectF area, float sy);
     void DrawLogin(Gdiplus::Graphics& g);
     void DrawFirst(Gdiplus::Graphics& g);
+    void DrawWindowButtons(Gdiplus::Graphics& g);   // 右上角自绘的最小化 / 最大化 / 关闭
 
     // ---- 绘制小组件（pages.cpp）----
     void DrawIcon(Gdiplus::Graphics& g, int kind, ui::RectF r, unsigned rgb, float sw = 1.8f, int alpha = 255);

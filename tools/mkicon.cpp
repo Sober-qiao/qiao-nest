@@ -1,5 +1,6 @@
 // mkicon.cpp - 生成“侨の小窝”应用图标（多尺寸 .ico）与预览图
-// 图案：黑底圆角方形 + 白色手写体“侨”字（按手写原稿逐笔描摹成矢量笔画）
+// 图案：直接使用用户提供的原图（黑底白字手写“侨”，1024x1024，内嵌于 glyph_png.h），
+// 不做任何旋转、加粗、裁剪、圆角、改色处理，仅按各输出尺寸等比缩放。
 // 用 TDM-GCC + GDI+ 编译：g++ -std=c++14 -O2 -municode -DUNICODE -D_UNICODE mkicon.cpp -o mkicon.exe -lgdiplus -lole32 -lgdi32 -luuid
 #ifndef UNICODE
 #define UNICODE
@@ -10,197 +11,34 @@
 #include <windows.h>
 #include <gdiplus.h>
 #include <objidl.h>
-#include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
+#include "glyph_png.h"
 
 using namespace Gdiplus;
 
-static const float PI = 3.14159265358979f;
+// ============ 原图字形（tools/glyph.png → tools/glyph_png.h，逐字节内嵌，不做任何修改） ============
+static IStream* g_glyphStream = NULL;
+static Bitmap* g_glyph = NULL;
 
-static Color ColA(int a, unsigned rgb) {
-    return Color((BYTE)a, (BYTE)((rgb >> 16) & 0xFF), (BYTE)((rgb >> 8) & 0xFF), (BYTE)(rgb & 0xFF));
+static bool LoadGlyph() {
+    if (CreateStreamOnHGlobal(NULL, TRUE, &g_glyphStream) != S_OK) return false;
+    ULONG wr = 0;
+    g_glyphStream->Write(kGlyphPng, (ULONG)kGlyphPngSize, &wr);
+    LARGE_INTEGER zero;
+    zero.QuadPart = 0;
+    g_glyphStream->Seek(zero, STREAM_SEEK_SET, NULL);
+    g_glyph = Bitmap::FromStream(g_glyphStream, FALSE);
+    return g_glyph != NULL && g_glyph->GetLastStatus() == Ok;
 }
 
-static void RoundPath(GraphicsPath& p, float x, float y, float w, float h, float r) {
-    if (r > w * 0.5f) r = w * 0.5f;
-    if (r > h * 0.5f) r = h * 0.5f;
-    float d = r * 2.0f;
-    p.StartFigure();
-    p.AddArc(x, y, d, d, 180.0f, 90.0f);
-    p.AddArc(x + w - d, y, d, d, 270.0f, 90.0f);
-    p.AddArc(x + w - d, y + h - d, d, d, 0.0f, 90.0f);
-    p.AddArc(x, y + h - d, d, d, 90.0f, 90.0f);
-    p.CloseFigure();
-}
-
-// ============ 手写“侨”字笔画数据 ============
-// 坐标为手写原稿照片上的像素位置（约 1220x1010 的取样区域），r 为该处笔锋半宽（像素）。
-// 描摹时保留原稿的起笔顿点、行笔轻重、转折和钩挑，只把线条整体加粗到适合做图标的粗细。
-
-struct Way { float x, y, r; };
-
-struct Stroke {
-    const Way* pts; int n;
-};
-
-// 1. 亻 顶部短撇（原稿写成带顿点的短横，左端有重顿）
-static const Way kS1[] = {
-    {432,180,22},{450,175,12},{488,180,8},{540,196,8},{600,217,8.5f},{660,229,8},{705,234,7.5f},{735,236,5.5f}
-};
-// 2. 右上长斜撇，末端小钩
-static const Way kS2[] = {
-    {717,68,3},{742,102,5.5f},{775,148,6},{815,202,6.5f},{860,262,7.5f},{910,322,8},{960,368,8},
-    {1000,402,8},{1016,414,11.5f},{1028,414,10.5f},{1040,403,8},{1050,398,7},{1060,398,7.5f}
-};
-// 3. 右下一长斜，末端回钩带顿点
-static const Way kS3[] = {
-    {759,370,10},{778,386,7},{806,415,5.5f},{842,455,6},{880,500,6.5f},{920,548,6.5f},{960,590,6},{1000,630,6.5f},
-    {1035,665,7},{1060,690,7.5f},{1076,703,10.5f},{1084,710,12.5f},{1086,700,10.5f},{1092,678,9},{1108,660,8},{1126,652,7},{1140,651,6.5f}
-};
-// 4. 乔 下部左撇（由右上起笔顿点向左下撇出，收笔渐细）
-static const Way kS4[] = {
-    {756,612,13},{752,645,9},{736,682,9},{712,718,9.5f},{682,752,10},{652,792,10},{626,838,10},{606,884,10},{592,925,8.5f},{580,960,5}
-};
-// 5. 乔 中部斜撇（从左上穿过竖画，落到右下）
-static const Way kS5[] = {
-    {610,332,3},{628,364,5.5f},{652,402,6},{685,445,6.5f},{718,488,6},{752,527,6.5f},{780,548,7},{797,563,8},
-    {812,580,7},{836,587,6},{875,606,6.5f},{910,623,7},{938,633,7.5f},{948,636,5.5f}
-};
-// 6. 中竖（顶部与右斜共起笔成尖，行笔中段一次重按，底部向左下折收）
-static const Way kS6[] = {
-    {757,363,10},{760,392,8},{763,425,8.5f},{766,456,11},{774,487,8.5f},{784,518,7.5f},{795,548,8.5f},{804,578,8},
-    {813,608,7.5f},{823,640,7.5f},{833,676,8},{842,712,8.5f},{850,748,8.5f},{856,780,8.5f},{861,806,10},{863,822,11},
-    {856,838,11},{846,856,10.5f},{837,872,10},{833,882,8.5f}
-};
-// 7. 长横（自左向右微微上扬，右端收在顿点处）
-static const Way kS7[] = {
-    {66,696,4},{84,694,8.5f},{120,697,10},{170,700,10.5f},{230,696,10.5f},{300,689,10},{370,677,10.5f},{440,661,10},
-    {510,647,10},{580,640,9.5f},{650,636,9},{710,632,9},{742,625,9},{755,614,11}
-};
-// 8. 中部短横（右端上挑成小钩）
-static const Way kS8[] = {
-    {440,494,3.5f},{466,505,7},{500,515,8},{540,523,8.5f},{585,531,8.5f},{620,535,9.5f},{644,531,10},{656,520,8},{659,510,4.5f}
-};
-
-static const Stroke kStrokes[] = {
-    { kS1, (int)(sizeof(kS1) / sizeof(Way)) },
-    { kS2, (int)(sizeof(kS2) / sizeof(Way)) },
-    { kS3, (int)(sizeof(kS3) / sizeof(Way)) },
-    { kS4, (int)(sizeof(kS4) / sizeof(Way)) },
-    { kS5, (int)(sizeof(kS5) / sizeof(Way)) },
-    { kS6, (int)(sizeof(kS6) / sizeof(Way)) },
-    { kS7, (int)(sizeof(kS7) / sizeof(Way)) },
-    { kS8, (int)(sizeof(kS8) / sizeof(Way)) },
-};
-
-// 手写稿坐标 → 图标设计坐标（1024x1024）
-static const float GLYPH_SCALE = 0.76f;   // 原稿像素 → 设计单位
-static const float GLYPH_CX = 607.0f;     // 原稿中字的中心
-static const float GLYPH_CY = 514.0f;
-static const float DESIGN = 1024.0f;
-
-// 笔画半径：原稿细线 → 设计单位（整体收细：约 0.92 倍 + 6.0 单位），再按输出尺寸做小尺寸补偿
-static float StrokeRadiusPx(float rCrop, float S, float add) {
-    float rDes = rCrop * 0.92f + 6.0f + add;
-    return rDes * (S / DESIGN);
-}
-
-// 小尺寸额外加粗量（设计单位）
-static float SizeBoostAdd(int S) {
-    if (S >= 64) return 0.0f;
-    if (S >= 48) return 1.2f;
-    if (S >= 40) return 2.4f;
-    if (S >= 32) return 4.0f;
-    if (S >= 24) return 6.5f;
-    if (S >= 20) return 8.5f;
-    return 12.0f;
-}
-
-// 一条笔画：沿 Catmull-Rom 样条密集落圆，合并成一个路径一次填充（变宽圆头笔触）
-static void DrawBrushStroke(Graphics& g, const Stroke& st, float S, float add, unsigned rgb) {
-    const float u = S / DESIGN;
-    int n = st.n;
-    GraphicsPath path;
-    path.SetFillMode(FillModeWinding);
-    for (int i = 0; i < n - 1; ++i) {
-        const Way& w0 = st.pts[i > 0 ? i - 1 : i];
-        const Way& w1 = st.pts[i];
-        const Way& w2 = st.pts[i + 1];
-        const Way& w3 = st.pts[i + 2 < n ? i + 2 : i + 1];
-        float dx = w2.x - w1.x, dy = w2.y - w1.y;
-        float len = std::sqrt(dx * dx + dy * dy);
-        int steps = (int)(len / 1.6f);
-        if (steps < 4) steps = 4;
-        for (int k = 0; k <= steps; ++k) {
-            if (k == steps && i < n - 2) continue;   // 段末点由下一段 k=0 补上，避免重复
-            float t = (float)k / (float)steps;
-            float t2 = t * t, t3 = t2 * t;
-            auto cr = [&](float a, float b, float c, float d) {
-                return 0.5f * ((2.0f * b) + (-a + c) * t + (2.0f * a - 5.0f * b + 4.0f * c - d) * t2 + (-a + 3.0f * b - 3.0f * c + d) * t3);
-            };
-            float x = cr(w0.x, w1.x, w2.x, w3.x);
-            float y = cr(w0.y, w1.y, w2.y, w3.y);
-            float r = cr(w0.r, w1.r, w2.r, w3.r);
-            if (r < 1.2f) r = 1.2f;
-            float px = (512.0f + (x - GLYPH_CX) * GLYPH_SCALE) * u;
-            float py = (512.0f + (y - GLYPH_CY) * GLYPH_SCALE) * u;
-            float pr = StrokeRadiusPx(r, S, add);
-            path.AddEllipse(px - pr, py - pr, pr * 2.0f, pr * 2.0f);
-        }
-    }
-    SolidBrush br(ColA(255, rgb));
-    g.FillPath(&br, &path);
-}
-
-// 黑色圆角底 + 白色手写“侨”
+// 原图铺满 SxS 输出：不裁剪、不旋转、不改色、不加圆角或描边
 static void RenderIcon(Graphics& g, float S) {
-    int sInt = (int)(S + 0.5f);
-    float add = SizeBoostAdd(sInt);
-
-    float margin = 0.028f * S;
-    float rad = 0.228f * S;
-    float x = margin, y = margin, w = S - 2.0f * margin, h = S - 2.0f * margin;
-
-    GraphicsPath tile;
-    RoundPath(tile, x, y, w, h, rad);
-
-    // 黑底：左上略亮的炭黑 → 右下纯黑，保持“黑底”观感又有一点立体感
-    {
-        LinearGradientBrush bg(PointF(x, y), PointF(x + w, y + h), ColA(255, 0x17191F), ColA(255, 0x000000));
-        bg.SetWrapMode(WrapModeClamp);
-        Color stops[3] = { ColA(255, 0x191B22), ColA(255, 0x0A0B0E), ColA(255, 0x000000) };
-        REAL pos[3] = { 0.0f, 0.48f, 1.0f };
-        bg.SetInterpolationColors(stops, pos, 3);
-        g.FillPath(&bg, &tile);
-    }
-
-    // 字：纯白手写笔画（整体绕图标中心逆时针旋转 90°）
-    GraphicsState st = g.Save();
-    g.TranslateTransform(S * 0.5f, S * 0.5f);
-    g.RotateTransform(-90.0f);
-    g.TranslateTransform(-S * 0.5f, -S * 0.5f);
-    g.SetClip(&tile);
-    for (size_t i = 0; i < sizeof(kStrokes) / sizeof(kStrokes[0]); ++i) {
-        DrawBrushStroke(g, kStrokes[i], S, add, 0xFFFFFF);
-    }
-    g.Restore(st);
-
-    // 细边高光：在深色任务栏 / 深色桌面上也能看清圆角轮廓
-    {
-        float m2 = margin + 0.6f;
-        GraphicsPath rim;
-        RoundPath(rim, m2, m2, S - 2 * m2, S - 2 * m2, std::max(1.0f, rad - 0.6f));
-        LinearGradientBrush rb(PointF(0, 0), PointF(S, S), ColA(60, 0xFFFFFF), ColA(16, 0xFFFFFF));
-        Color stops[3] = { ColA(64, 0xFFFFFF), ColA(28, 0xFFFFFF), ColA(14, 0xFFFFFF) };
-        REAL pos[3] = { 0.0f, 0.45f, 1.0f };
-        rb.SetInterpolationColors(stops, pos, 3);
-        Pen pen(&rb, std::max(1.0f, 0.012f * S));
-        g.DrawPath(&pen, &rim);
-    }
+    if (!g_glyph) return;
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    g.DrawImage(g_glyph, RectF(0.0f, 0.0f, S, S));
 }
 
 // 将 Bitmap 存为 PNG 字节流
@@ -278,6 +116,7 @@ int wmain(int argc, wchar_t** argv) {
     GdiplusStartupInput gsi;
     ULONG_PTR token = 0;
     if (GdiplusStartup(&token, &gsi, NULL) != Ok) { fwprintf(stderr, L"gdiplus init failed\n"); return 1; }
+    if (!LoadGlyph()) { fwprintf(stderr, L"glyph load failed\n"); GdiplusShutdown(token); return 1; }
     const wchar_t* outIco = (argc > 1) ? argv[1] : L"src/app.ico";
     const wchar_t* outPrev = (argc > 2) ? argv[2] : L"docs/icon_preview.png";
     const wchar_t* outPng256 = L"icon_256.png";
@@ -428,6 +267,8 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     for (size_t i = 0; i < keep.size(); ++i) delete keep[i];
+    delete g_glyph; g_glyph = NULL;
+    if (g_glyphStream) { g_glyphStream->Release(); g_glyphStream = NULL; }
     GdiplusShutdown(token);
     return 0;
 }

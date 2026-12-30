@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 using namespace ui;
 
@@ -216,8 +217,7 @@ void App::DrawSidebarContent(Graphics& g) {
         GradRound(g, logo, 12.0f, 0x1A1A1A, 0x000000, 45.0f);
         DrawTxt(g, L"研", fonts.h3, 0xFFFFFF, logo, 1, 1);
     }
-    DrawTxt(g, L"侨の小窝", fonts.h3, 0xFFFFFF, RectF(72, 22, 140, 26), 0, 1);
-    DrawTxt(g, L"QIAO'S STUDY NOOK", fonts.tiny, 0xFFFFFF, RectF(72, 48, 150, 18), 0, 1, false, false, 120);
+    DrawTxt(g, L"侨の小窝", fonts.h3, 0xFFFFFF, RectF(72, 32, 140, 28), 0, 1);
 
     static const wchar_t* names[6] = { L"学习总览", L"刷题练习", L"错题本", L"笔记本", L"学习统计", L"设置" };
     float y = 106.0f;
@@ -262,6 +262,67 @@ void App::DrawSidebar(Graphics& g) {
     DrawSidebarContent(g);
 }
 
+// 右上角自绘窗口按钮：最小化 / 最大化(还原) / 关闭 —— 去掉系统标题栏后融入软件界面
+void App::DrawWindowButtons(Graphics& g) {
+    bool darkBg = (mode != 2);          // 引导 / 登录页是深色背景，其余为纸白背景
+    unsigned glyphRgb = darkBg ? 0xFFFFFFu : 0x161616u;
+    int baseAlpha = darkBg ? 205 : 200;
+    bool zoomed = IsMaximized();
+    static const int ids[3] = { ACT_WIN_MIN, ACT_WIN_MAX, ACT_WIN_CLOSE };
+
+    for (int i = 0; i < 3; ++i) {
+        RectF r = WinBtnRect(i);
+        if (r.X < 0 || r.X + r.Width > (float)W + 1.0f) continue;
+        AddHit(r, ids[i], 0);
+
+        bool hot = Hot(ids[i], 0);
+        bool down = mouseDown && pressId == ids[i];
+        bool closeBtn = (i == 2);
+        float cx = r.X + r.Width * 0.5f;
+        float cy = r.Y + r.Height * 0.5f;
+
+        unsigned fg = glyphRgb;
+        int fgAlpha = baseAlpha;
+        if (closeBtn && (hot || down)) {
+            // 关闭键悬停 / 按下：墨色块 + 反白叉（深色页反之）
+            FillRound(g, r, 9.0f, darkBg ? 0xFFFFFFu : (down ? 0x3A3A3Au : 0x141414u), 255);
+            fg = darkBg ? 0x141414u : 0xFFFFFFu;
+            fgAlpha = 255;
+        } else if (hot || down) {
+            FillRound(g, r, 9.0f, glyphRgb, darkBg ? (down ? 46 : 28) : (down ? 30 : 16));
+            fgAlpha = 238;
+        }
+
+        Pen pen(C(fg, fgAlpha), 1.4f);
+        pen.SetStartCap(LineCapRound);
+        pen.SetEndCap(LineCapRound);
+        if (i == 0) {
+            // 最小化：一横
+            g.DrawLine(&pen, cx - 5.4f, cy, cx + 5.4f, cy);
+        } else if (i == 1) {
+            if (!zoomed) {
+                // 最大化：空心方框
+                GraphicsPath p;
+                RoundPath(p, RectF(cx - 5.0f, cy - 5.0f, 10.0f, 10.0f), 1.6f);
+                g.DrawPath(&pen, &p);
+            } else {
+                // 还原：前块 + 后块露出的上 / 右边
+                GraphicsPath p;
+                RoundPath(p, RectF(cx - 5.4f, cy - 2.4f, 8.0f, 8.0f), 1.4f);
+                g.DrawPath(&pen, &p);
+                g.DrawLine(&pen, cx - 2.2f, cy - 2.4f, cx - 2.2f, cy - 5.6f);
+                g.DrawLine(&pen, cx - 2.2f, cy - 5.6f, cx + 5.6f, cy - 5.6f);
+                g.DrawLine(&pen, cx + 5.6f, cy - 5.6f, cx + 5.6f, cy + 2.2f);
+                g.DrawLine(&pen, cx + 5.6f, cy + 2.2f, cx + 2.6f, cy + 2.2f);
+            }
+        } else {
+            // 关闭：叉
+            g.DrawLine(&pen, cx - 4.8f, cy - 4.8f, cx + 4.8f, cy + 4.8f);
+            g.DrawLine(&pen, cx + 4.8f, cy - 4.8f, cx - 4.8f, cy + 4.8f);
+        }
+    }
+}
+
 void App::DrawTopbar(Graphics& g, RectF area) {
     static const wchar_t* titles[6] = { L"学习总览", L"刷题练习", L"错题本", L"笔记本", L"学习统计", L"设置" };
     static const wchar_t* subs[6] = {
@@ -273,13 +334,13 @@ void App::DrawTopbar(Graphics& g, RectF area) {
         L"外观 · 访问口令 · 数据"
     };
     DrawTxt(g, titles[page], fonts.h2, COL_INK, RectF(CONTENT_L, 18, 520, 34), 0, 1);
-    DrawTxt(g, subs[page], fonts.small, COL_MUTED, RectF(CONTENT_L, 52, area.Width - 340, 22), 0, 1, false, true);
+    DrawTxt(g, subs[page], fonts.small, COL_MUTED, RectF(CONTENT_L, 52, area.Width - 340.0f - WINBTN_TOTAL, 22), 0, 1, false, true);
 
     int streak = Streak();
     std::wstring st = L"连续打卡 " + std::to_wstring(streak) + L" 天";
     float stw = MeasureTxtW(g, st, fonts.smallB) + 44.0f;
     float dw = 146.0f;
-    float rightX = (float)W - CONTENT_R;
+    float rightX = (float)W - CONTENT_R - WINBTN_TOTAL - 10.0f;   // 给右上角自绘窗口按钮让出位置
     RectF r2(rightX - dw, 24, dw, 34);
     FillRound(g, r2, 17.0f, 0xFFFFFFu);
     StrokeRound(g, r2, 17.0f, COL_BORDER, 255, 1.0f);
@@ -1283,9 +1344,220 @@ void App::DrawFirst(Graphics& g) {
     DrawTxt(g, L"口令至少 4 位；也可以稍后在“设置”中开启", fonts.tiny, COL_MUTED, RectF(cx, cy + ch - 40, cw, 20), 1, 1);
 }
 
+// ================= 开机动画 =================
+static float BootEaseOut(float x) {
+    if (x < 0.0f) x = 0.0f;
+    if (x > 1.0f) x = 1.0f;
+    float y = 1.0f - x;
+    return 1.0f - y * y * y;
+}
+static float BootEaseInOut(float x) {
+    if (x < 0.0f) x = 0.0f;
+    if (x > 1.0f) x = 1.0f;
+    return x < 0.5f ? (2.0f * x * x) : (1.0f - 2.0f * (1.0f - x) * (1.0f - x));
+}
+// 取时间轴 [t0, t1] 区间内的线性进度 0..1
+static float BootSpan(double t, double t0, double t1) {
+    if (t <= t0) return 0.0f;
+    if (t >= t1) return 1.0f;
+    return (float)((t - t0) / (t1 - t0));
+}
+
+// 径向柔光（中心亮、边缘完全透明，无硬边）
+static void BootGlow(Graphics& g, float cx, float cy, float r, int centerAlpha) {
+    if (centerAlpha <= 0 || r <= 1.0f) return;
+    GraphicsPath path;
+    path.AddEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f);
+    Gdiplus::PathGradientBrush br(&path);
+    br.SetCenterColor(C(0xFFFFFF, centerAlpha));
+    Color edge = C(0xFFFFFF, 0);
+    int cnt = 1;
+    br.SetSurroundColors(&edge, &cnt);
+    g.FillPath(&br, &path);
+}
+
+// 启动画面（黑底白字，与黑白主题一致）：
+//   0.1s 电源线从中心向两侧展开 → 0.35s Logo 淡入放大 → 1.25s 品牌名上浮 → 1.75s 英文副标
+//   → 2.1s 标语 → 2.6s 进度条 0→100% 并轮换状态文案 → 4.95s 起整体淡出露出主界面
+void App::DrawBoot(Graphics& g, double t, float alpha) {
+    if (alpha <= 0.0f) return;
+    if (alpha > 1.0f) alpha = 1.0f;
+    const float W = (float)this->W, H = (float)this->H;
+    const float cx = W * 0.5f;
+    const float cy = H * 0.5f - 10.0f;          // 视觉中心略偏上
+    const float logoY = cy - 92.0f;
+    const float baseA = alpha;
+
+    // 1) 深墨背景（从纯黑过渡到深灰渐变）
+    GradRect(g, RectF(0, 0, W, H), 0x050505, 0x1A1A1A, 90.0f,
+             (int)(255.0f * baseA + 0.5f), (int)(255.0f * baseA + 0.5f));
+
+    // 2) 背景缓慢漂浮的柔光（黑白灰，极低透明度）
+    {
+        float ph = (float)t;
+        float x1 = cx - 260.0f + sinf(ph * 0.40f) * 26.0f;
+        float y1 = cy - 150.0f + cosf(ph * 0.33f) * 18.0f;
+        float x2 = cx + 290.0f - sinf(ph * 0.34f) * 22.0f;
+        float y2 = cy + 160.0f + sinf(ph * 0.29f) * 20.0f;
+        BootGlow(g, x1, y1, 310.0f, (int)(17.0f * baseA));
+        BootGlow(g, x2, y2, 370.0f, (int)(14.0f * baseA));
+        BootGlow(g, cx + 20.0f - cosf(ph * 0.27f) * 30.0f, cy - 70.0f, 200.0f, (int)(9.0f * baseA));
+    }
+
+    // 3) 开机电源线：从中心向两侧展开的一条细白线，随后淡出
+    {
+        float grow = BootEaseOut(BootSpan(t, 0.08, 0.72));
+        float fade = 1.0f - BootSpan(t, 0.50, 0.95);
+        if (grow > 0.0f && fade > 0.0f) {
+            float halfW = 260.0f * grow;
+            Gdiplus::Pen line(C(0xFFFFFF, (int)(170.0f * fade * baseA)), 1.2f);
+            line.SetStartCap(Gdiplus::LineCapRound);
+            line.SetEndCap(Gdiplus::LineCapRound);
+            g.DrawLine(&line, cx - halfW, cy, cx + halfW, cy);
+            // 线中心的一点高光
+            FillCircle(g, cx, cy, 2.2f + 2.0f * (1.0f - grow), 0xFFFFFF, (int)(220.0f * fade * baseA));
+        }
+    }
+
+    // 4) Logo：淡入 + 轻微放大（0.86 → 1.0）
+    {
+        float li = BootEaseOut(BootSpan(t, 0.32, 1.25));
+        if (li > 0.0f) {
+            float size = 136.0f * (0.86f + 0.14f * li);
+            RectF lr(cx - size * 0.5f, logoY - size * 0.5f, size, size);
+            // 背后一团柔和光晕
+            BootGlow(g, cx, logoY, 175.0f, (int)(30.0f * li * baseA));
+            BootGlow(g, cx, logoY, 105.0f, (int)(20.0f * li * baseA));
+            if (logoBmp) {
+                Gdiplus::InterpolationMode oldMode = g.GetInterpolationMode();
+                g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                Gdiplus::ImageAttributes ia;
+                Gdiplus::ColorMatrix cm;
+                memset(&cm, 0, sizeof(cm));
+                cm.m[0][0] = cm.m[1][1] = cm.m[2][2] = cm.m[3][3] = 1.0f;
+                cm.m[3][3] = li * baseA;
+                ia.SetColorMatrix(&cm);
+                g.DrawImage(logoBmp, lr, 0.0f, 0.0f, (float)logoBmp->GetWidth(), (float)logoBmp->GetHeight(),
+                            Gdiplus::UnitPixel, &ia);
+                g.SetInterpolationMode(oldMode);
+            } else {
+                GradRound(g, lr, 34.0f, 0x1F1F1F, 0x000000, 45.0f, (int)(255 * li * baseA), (int)(255 * li * baseA));
+                DrawTxt(g, L"侨", fonts.hero, 0xFFFFFF, lr, 1, 1, false, false, (int)(255 * li * baseA));
+            }
+            // Logo 外扩的细光环
+            float ring = BootSpan(t, 0.60, 1.85);
+            if (ring > 0.0f && ring < 1.0f) {
+                float rr = 80.0f + 52.0f * BootEaseOut(ring);
+                Gdiplus::Pen rp(C(0xFFFFFF, (int)(46.0f * (1.0f - ring) * baseA)), 1.0f);
+                g.DrawEllipse(&rp, cx - rr, logoY - rr, rr * 2.0f, rr * 2.0f);
+            }
+        }
+    }
+
+    // 5) 品牌名：上浮 12px + 淡入
+    {
+        float ti = BootEaseOut(BootSpan(t, 1.20, 1.95));
+        if (ti > 0.0f) {
+            Gdiplus::Font titleFont(fonts.family, 36.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+            float ty = cy + 22.0f + (1.0f - ti) * 14.0f;
+            DrawTxt(g, L"侨の小窝", &titleFont, 0xFFFFFF, RectF(cx - 240.0f, ty, 480.0f, 46.0f), 1, 1, false, false,
+                    (int)(255.0f * ti * baseA));
+        }
+    }
+    // 6) 英文副标
+    {
+        float si = BootEaseOut(BootSpan(t, 1.70, 2.45));
+        if (si > 0.0f) {
+            DrawTxt(g, L"Q I A O ' S   S T U D Y   N O O K", fonts.tiny, 0xFFFFFF,
+                    RectF(cx - 240.0f, cy + 74.0f, 480.0f, 18.0f), 1, 1, false, false, (int)(150.0f * si * baseA));
+        }
+    }
+    // 7) 标语
+    {
+        float gi = BootEaseOut(BootSpan(t, 2.10, 2.90));
+        if (gi > 0.0f) {
+            DrawTxt(g, L"考研数学（一 / 二 / 三）· 408 计算机学科专业基础综合", fonts.small, 0xFFFFFF,
+                    RectF(cx - 320.0f, cy + 100.0f, 640.0f, 22.0f), 1, 1, false, false, (int)(132.0f * gi * baseA));
+        }
+    }
+
+    // 8) 进度条 + 状态文案 + 百分比（进度 2.6s → 4.7s 走完）
+    {
+        float appear = BootEaseOut(BootSpan(t, 2.35, 2.90));
+        if (appear > 0.0f) {
+            const float barW = 300.0f, barH = 2.5f;
+            const float bx = cx - barW * 0.5f, by = cy + 142.0f;
+            float raw = BootSpan(t, 2.60, 4.70);            // 线性进度（决定状态文案所在阶段）
+            float prog = BootEaseInOut(raw);                // 视觉进度（先慢后快再慢）
+            int aa = (int)(appear * baseA * 255.0f + 0.5f);
+
+            // 轨道
+            FillRound(g, RectF(bx, by, barW, barH), barH * 0.5f, 0xFFFFFF, (int)(aa * 34 / 255));
+            // 填充 + 前端光点
+            float fw = barW * prog;
+            if (fw > 0.6f) {
+                FillRound(g, RectF(bx, by, fw, barH), barH * 0.5f, 0xFFFFFF, (int)(aa * 235 / 255));
+                FillCircle(g, bx + fw, by + barH * 0.5f, 2.3f, 0xFFFFFF, (int)(aa * 250 / 255));
+                FillCircle(g, bx + fw, by + barH * 0.5f, 6.0f, 0xFFFFFF, (int)(aa * 26 / 255));
+            }
+
+            // 左侧状态文案：随进度切换并淡入
+            static const wchar_t* steps[4] = {
+                L"正在整理题库与知识点", L"加载错题本与笔记", L"校准你的学习计划", L"准备就绪"
+            };
+            int stage = (raw < 0.34f) ? 0 : (raw < 0.68f ? 1 : (raw < 0.94f ? 2 : 3));
+            // 切换文案时在每段开头约 0.05 个进度内淡入（最后一段稍早开始，保证“准备就绪”清晰可见）
+            float segStart = (stage == 1) ? 0.34f : (stage == 2 ? 0.68f : (stage == 3 ? 0.94f : 0.0f));
+            float segSpan = (stage == 3) ? 0.06f : 0.05f;
+            float stIn = (stage == 0) ? 1.0f : BootEaseOut(BootSpan(raw, segStart, segStart + segSpan));
+            if (raw > 0.0f || t >= 2.60) {
+                DrawTxt(g, steps[stage], fonts.tiny, 0xFFFFFF, RectF(bx, by + 13.0f, barW * 0.8f, 16.0f), 0, 0, false, false,
+                        (int)(132.0f * stIn * appear * baseA));
+            }
+            // 右侧百分比
+            int pct = (int)(prog * 100.0f + 0.5f);
+            if (pct > 100) pct = 100;
+            std::wstring ps = std::to_wstring(pct) + L"%";
+            DrawTxt(g, ps, fonts.tiny, 0xFFFFFF, RectF(bx, by + 13.0f, barW, 16.0f), 2, 0, false, false,
+                    (int)(125.0f * appear * baseA));
+        }
+    }
+
+    // 9) 底部跳过提示（出现后一直保留，淡出阶段一起消失）
+    {
+        float hi = BootEaseOut(BootSpan(t, 1.60, 2.40));
+        if (hi > 0.0f) {
+            DrawTxt(g, L"点击任意位置或按 Esc 跳过", fonts.tiny, 0xFFFFFF,
+                    RectF(0.0f, H - 46.0f, W, 18.0f), 1, 1, false, false, (int)(70.0f * hi * baseA));
+        }
+    }
+}
+
 // ================= 总入口 =================
 
+// 绘制总入口：开机动画期间只画启动画面；末段淡出时先画主界面再叠加半透明启动画面
 void App::Draw(Graphics& g) {
+    if (bootActive) {
+        double t = BootElapsed();
+        if (t >= BOOT_DURATION) {
+            EndBoot();
+        } else if (t < BOOT_DURATION - BOOT_FADE) {
+            hits.clear();
+            hasClip = false;
+            for (int i = 0; i < EK_COUNT; ++i) editReqValid[i] = false;
+            DrawBoot(g, t, 1.0f);
+            return;
+        } else {
+            DrawMain(g);
+            float a = (float)((BOOT_DURATION - t) / BOOT_FADE);
+            DrawBoot(g, t, a);
+            return;
+        }
+    }
+    DrawMain(g);
+}
+
+void App::DrawMain(Graphics& g) {
     hits.clear();
     hasClip = false;
     for (int i = 0; i < EK_COUNT; ++i) editReqValid[i] = false;
@@ -1295,10 +1567,12 @@ void App::Draw(Graphics& g) {
 
     if (mode == 0) {
         DrawFirst(g);
+        DrawWindowButtons(g);
         return;
     }
     if (mode == 1) {
         DrawLogin(g);
+        DrawWindowButtons(g);
         return;
     }
 
@@ -1324,4 +1598,5 @@ void App::Draw(Graphics& g) {
 
     DrawSidebar(g);
     DrawTopbar(g, area);
+    DrawWindowButtons(g);
 }

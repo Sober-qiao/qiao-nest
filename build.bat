@@ -17,7 +17,7 @@ if not defined TOOLCHAIN (
 )
 if not exist "build" mkdir "build"
 
-rem ---- icon assets: app.ico (embedded in exe) and logo.png (sidebar logo) ----
+rem ---- icon assets: app.ico (embedded in exe, generated from tools\glyph.png) and logo.png (exact copy of tools\glyph.png) ----
 rem They are generated from tools\mkicon.cpp, so the repo only needs the source.
 if not exist "src\app.ico" goto gen_icons
 if not exist "src\logo.png" goto gen_icons
@@ -35,7 +35,7 @@ if errorlevel 1 (
   echo [build failed] icon generation failed
   exit /b 1
 )
-if not exist "src\logo.png" "build\mkicon.exe" logo 192 src\logo.png
+if not exist "src\logo.png" copy /Y "tools\glyph.png" "src\logo.png" >nul
 
 :have_icons
 rem ---- resource object (app icon + version info) ----

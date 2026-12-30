@@ -67,6 +67,7 @@ App::App() {
     memDC = NULL; memBmp = NULL; memOld = NULL; bmpW = 0; bmpH = 0;
     logoBmp = NULL;
     passMsgOk = true; dataMsgOk = true;
+    bootActive = false; bootStart = 0;
 }
 
 // 从内嵌资源加载侧栏 Logo（与程序图标同一张图，透明底 PNG，由 GDI+ 解码）
@@ -151,6 +152,45 @@ void App::Init(HWND h) {
         for (int i = 1; i < (int)notes.size(); ++i) if (notes[i].updated > notes[best].updated) best = i;
         SelectNote(best);
     }
+    StartBoot();
+}
+
+// ---------------- 开机动画 ----------------
+double App::BootElapsed() const {
+    ULONGLONG now = GetTickCount64();
+    if (now < bootStart) return 0.0;
+    return (double)(now - bootStart) / 1000.0;
+}
+
+void App::StartBoot() {
+    bootActive = true;
+    bootStart = GetTickCount64();
+    if (hwnd) SetTimer(hwnd, TID_BOOT, 15, NULL);   // 约 66 fps
+}
+
+void App::EndBoot() {
+    if (!bootActive) return;
+    bootActive = false;
+    if (hwnd) {
+        KillTimer(hwnd, TID_BOOT);
+        InvalidateRect(hwnd, NULL, FALSE);
+    }
+}
+
+void App::SkipBoot() {
+    EndBoot();
+}
+
+void App::OnBootTick() {
+    if (!bootActive) {
+        if (hwnd) KillTimer(hwnd, TID_BOOT);
+        return;
+    }
+    if (BootElapsed() >= BOOT_DURATION) {
+        EndBoot();
+        return;
+    }
+    if (hwnd) InvalidateRect(hwnd, NULL, FALSE);
 }
 
 void App::Shutdown() {
@@ -765,6 +805,24 @@ void App::SubmitFirst(bool skip) {
 }
 
 // ---------------- 交互 ----------------
+// 右上角自绘窗口按钮的矩形（逻辑坐标）：i 0=最小化 1=最大化/还原 2=关闭
+ui::RectF App::WinBtnRect(int i) const {
+    float x = (float)W - WINBTN_RIGHT - (float)(3 - i) * WINBTN_W - (float)(2 - i) * WINBTN_GAP;
+    return ui::RectF(x, WINBTN_TOP, WINBTN_W, WINBTN_H);
+}
+
+int App::WinButtonIndexAt(float lx, float ly) const {
+    for (int i = 0; i < 3; ++i) {
+        ui::RectF r = WinBtnRect(i);
+        if (lx >= r.X && lx <= r.X + r.Width && ly >= r.Y && ly <= r.Y + r.Height) return i;
+    }
+    return -1;
+}
+
+bool App::IsMaximized() const {
+    return hwnd != NULL && IsZoomed(hwnd) != 0;
+}
+
 int App::HitTest(float x, float y) const {
     for (int i = (int)hits.size() - 1; i >= 0; --i) {
         if (hits[i].contains(x, y)) return i;
@@ -919,6 +977,10 @@ void App::Click(int id, int data) {
             break;
         }
         case ACT_OPEN_DATA: OpenDataFolder(); break;
+        // 自绘窗口按钮：融入界面的右上角控制键
+        case ACT_WIN_MIN: ShowWindow(hwnd, SW_MINIMIZE); break;
+        case ACT_WIN_MAX: ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE); break;
+        case ACT_WIN_CLOSE: PostMessageW(hwnd, WM_CLOSE, 0, 0); break;
         default: break;
     }
     InvalidateRect(hwnd, NULL, FALSE);
@@ -926,6 +988,7 @@ void App::Click(int id, int data) {
 
 // ---------------- 鼠标 / 键盘 ----------------
 void App::OnMouseMove(int x, int y) {
+    if (bootActive) return;   // 开机动画期间不响应悬停
     TRACKMOUSEEVENT tme;
     tme.cbSize = sizeof(tme);
     tme.dwFlags = TME_LEAVE;
@@ -950,6 +1013,7 @@ void App::OnMouseLeave() {
 }
 
 void App::OnLButtonDown(int x, int y) {
+    if (bootActive) { SkipBoot(); return; }   // 点击跳过开机动画
     DeactivateEdit();
     SetFocus(hwnd);
     int idx = HitTest((float)x / scale, (float)y / scale);
@@ -975,6 +1039,7 @@ void App::OnLButtonUp(int x, int y) {
 }
 
 void App::OnMouseWheel(int delta, int x, int y) {
+    if (bootActive) return;
     if (mode != 2) return;
     int step = delta / 120;
     if (step == 0) step = (delta > 0) ? 1 : ((delta < 0) ? -1 : 0);
@@ -997,6 +1062,10 @@ void App::OnMouseWheel(int delta, int x, int y) {
 }
 
 void App::OnKey(int vk) {
+    if (bootActive) {
+        if (vk == VK_ESCAPE || vk == VK_RETURN || vk == VK_SPACE) SkipBoot();
+        return;
+    }
     if (mode == 1) {
         if (vk == VK_RETURN) SubmitLogin();
         return;
@@ -1083,8 +1152,8 @@ void App::OnPaint() {
 
     SyncEditPos();
 
-    // 登录 / 首次引导页自动聚焦口令框
-    if (mode != 2) {
+    // 登录 / 首次引导页自动聚焦口令框（开机动画期间不聚焦）
+    if (mode != 2 && !bootActive) {
         EditKind k = (mode == 1) ? EK_PASS : EK_FIRST;
         if (activeEdit == EK_NONE && editReqValid[k]) ActivateEdit(k);
     }
