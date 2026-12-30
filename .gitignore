@@ -1,0 +1,23 @@
+# 构建产物与中间文件
+/build/
+*.o
+*.exe
+
+# 图标资源由 tools/mkicon.cpp 在构建时生成（见 build.sh / build.bat）
+/src/app.ico
+/src/logo.png
+/docs/icon_preview.png
+/tools/icon_256.png
+
+# 个人运行时数据（题库 data/bank.json 随仓库提供，其余均不入库）
+/data/settings.json
+/data/notes.json
+/data/progress.json
+/data/wrongbook.json
+/data/*.bak
+
+# 杂项
+*.miora
+*.log
+.DS_Store
+Thumbs.db

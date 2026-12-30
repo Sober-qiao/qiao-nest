@@ -1,0 +1,52 @@
+name: Build Windows release package
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2 (MinGW-w64 UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build
+        run: |
+          export PATH="/ucrt64/bin:$PATH"
+          bash build.sh
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/侨の小窝/data" | Out-Null
+          Copy-Item -LiteralPath "build/app.exe" -Destination "dist/侨の小窝/侨の小窝.exe" -Force
+          Copy-Item -LiteralPath "data/bank.json" -Destination "dist/侨の小窝/data/bank.json" -Force
+          Compress-Archive -Path "dist/侨の小窝" -DestinationPath "qiao-nest-windows-x64.zip" -Force
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
+          name: 侨の小窝 ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
+          body: |
+            ## 侨の小窝（Windows x64）
+
+            下载 `qiao-nest-windows-x64.zip` 后解压，双击 `侨の小窝.exe` 即可运行（Windows 10 / 11 64 位）。
+
+            - 压缩包内已带内置题库 `data/bank.json`（358 题），解压即用
+            - 首次启动可设置访问口令（也可点「暂不设置，直接进入」）
+            - 所有数据都保存在程序同目录的 `data` 文件夹里，不联网、不上传
+          files: qiao-nest-windows-x64.zip
